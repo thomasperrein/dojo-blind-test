@@ -27,22 +27,59 @@ function generateType(typeName, typeSchema) {
 }
 
 function getGeneratedCode(typeName, typeSchema) {
-  const generatedType = getGeneratedType(typeSchema);
+  const imports = {};
+  const generatedType = getGeneratedType(typeSchema, imports);
 
-  return `export type ${typeName} = ${generatedType};`;
+  const importString = Object.values(imports).join("\n");
+  return importString + `\nexport type ${typeName} = ${generatedType};`;
 }
 
-function getGeneratedType(typeSchema) {
+function getGeneratedType(typeSchema, imports) {
   const schemaType = typeSchema.type;
+  if (typeSchema.oneOf){
+    return `(${typeSchema.oneOf.map(o=>getGeneratedType(o,imports)).join(" | ")})`
+  }
+  if (typeSchema.allOf){
+    return `(${typeSchema.allOf.map(o=>getGeneratedType(o,imports)).join(" & ")})`
+  }
+  if (typeSchema.$ref){
+    const classToImport = typeSchema.$ref.split("/")[3];
+    imports[classToImport] = `import { ${classToImport} } from "./${classToImport}";`;
+    return classToImport
+  }
+  if (typeSchema.enum){
+    return `(${typeSchema.enum.map(o=>{
+      if (typeof(o)==="string")
+      return `"${o}"`; return o}).join(" | ")})`
+  }
 
   // TO DO: Generate typescript code from schema
   switch (schemaType) {
-    case "number":
-    case "integer":
-    case "string":
-    case "boolean":
-    case "array":
+    case "number": return "Number";
+    case "integer": return "Number";
+    case "string": return "String";
+    case "boolean": return "Boolean";
+    case "array":  
+      if (typeSchema.items){
+        return `${getGeneratedType(typeSchema.items, imports)}[]`
+      };
+      break;
     case "object":
+      if (typeSchema.properties){
+        const required = typeSchema.required ?? [];
+        let attributes = "{\n";
+        for (const [key, value] of Object.entries(typeSchema.properties)){
+          attributes += key;
+          if (!required.includes(key)){attributes+="?"}
+          attributes += ": ";
+          
+            attributes += getGeneratedType(value, imports);
+          
+          attributes += ";\n";
+        }
+        attributes += "}";
+        return attributes
+      }
     default:
       return "";
   }
